@@ -36,3 +36,9 @@ Keystore-backed storage.
 
 The debug APK is intended for development and sideloading, not Play Store release.
 Release publishing requires a separately managed upload keystore and credentials.
+
+See [FIREBASE_SETUP_CHECKLIST.md](FIREBASE_SETUP_CHECKLIST.md) for Google OAuth
+fingerprints, App Check registration, Firebase AI Logic, named Firestore setup, and
+stable CI debug-signing secrets. [FEATURE_AUDIT.md](FEATURE_AUDIT.md) and
+[TEST_MATRIX.md](TEST_MATRIX.md) distinguish implemented code from integrations
+that still need provider approval or manual device verification.

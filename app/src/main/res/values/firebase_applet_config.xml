@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <resources>
     <string name="firestore_database_id" translatable="false">ai-studio-android-crosspos-8eb4a519-c3ea-4fd3-8c4e-1077f9ff1b59</string>
-    <string name="recaptcha_site_key" translatable="false">6LfbWlUuAAAAALEDAr6ZTzH6HVgZ7XGk7zmTafpy</string>
 </resources>

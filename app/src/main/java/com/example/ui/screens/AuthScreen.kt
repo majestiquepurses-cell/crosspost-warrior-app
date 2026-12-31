@@ -35,21 +35,25 @@ import com.example.viewmodel.attemptAutoSignIn
 @Composable
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
-    onContinueAsGuest: () -> Unit = {}
+    onContinueAsGuest: () -> Unit = {},
+    attemptAutomaticSignIn: Boolean = true
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = {},
-            scope = scope
-        )
+    LaunchedEffect(attemptAutomaticSignIn) {
+        if (attemptAutomaticSignIn) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = onAuthSuccess,
+                onUnauthenticated = {},
+                scope = scope,
+                onAuthError = { errorMessage = it }
+            )
+        }
     }
 
     val previewPainter = if (LocalInspectionMode.current) painterResource(R.drawable.img_hero_studio) else null
@@ -176,7 +180,7 @@ fun AuthScreen(
             }
 
             Text(
-                text = "Guest mode lets you explore all 10 studio sections locally without signing in. Sign in with Google anytime to sync to Cloud Firestore.",
+                text = "Guest mode uses local in-memory preview data only; it is not backed up or synced and may be cleared when the app process ends. Sign in with Google to use the configured Cloud Firestore workspace.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextTertiary
             )

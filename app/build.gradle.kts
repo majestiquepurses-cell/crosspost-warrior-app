@@ -8,6 +8,11 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+val stableDebugKeystore = file("${rootDir}/ci-debug.keystore")
+val stableDebugStorePassword = System.getenv("ANDROID_DEBUG_KEYSTORE_PASSWORD")
+val stableDebugKeyAlias = System.getenv("ANDROID_DEBUG_KEY_ALIAS")
+val stableDebugKeyPassword = System.getenv("ANDROID_DEBUG_KEY_PASSWORD")
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 0 } }
@@ -25,6 +30,12 @@ android {
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
   // and updating Android apps in AI Studio.
   signingConfigs {
+    create("ciDebug") {
+      storeFile = stableDebugKeystore
+      storePassword = stableDebugStorePassword.orEmpty()
+      keyAlias = stableDebugKeyAlias.orEmpty()
+      keyPassword = stableDebugKeyPassword.orEmpty()
+    }
     create("release") {
       val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
       storeFile = file(keystorePath)
@@ -44,7 +55,9 @@ android {
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
-      // Use Gradle's generated debug keystore so clean checkouts can build installable APKs.
+      if (stableDebugKeystore.exists()) {
+        signingConfig = signingConfigs.getByName("ciDebug")
+      }
     }
   }
   compileOptions {
@@ -105,8 +118,8 @@ dependencies {
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)
   implementation(libs.googleid)
-  implementation(libs.firebase.appcheck.recaptcha)
   implementation(libs.firebase.appcheck.debug)
+  implementation(libs.firebase.appcheck.playintegrity)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.logging.interceptor)
