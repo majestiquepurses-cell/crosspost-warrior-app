@@ -206,7 +206,9 @@ fun attemptAutoSignIn(
     if (Firebase.auth.currentUser != null) {
         scope.launch {
             try {
-                withTimeout(60_000L) { verifySignedInAccount(context) }
+                withTimeout(60_000L) {
+                    FirebaseAuthAccountGateway(context).verifySessionAndInitializeProfile()
+                }
                 onAuthSuccess()
             } catch (e: CancellationException) {
                 throw e
