@@ -231,30 +231,31 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            @Composable
-            private fun CloudProfileSetupScreen(
-                isLoading: Boolean,
-                error: String?,
-                onRetry: () -> Unit,
-                onSignOut: () -> Unit
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator()
-                        Text("Verifying Firebase session and cloud profile…", modifier = Modifier.padding(top = 16.dp))
-                    } else {
-                        Text("Cloud profile is not ready", style = MaterialTheme.typography.titleLarge)
-                        Text(error.orEmpty(), modifier = Modifier.padding(vertical = 12.dp))
-                        Button(onClick = onRetry) { Text("Retry") }
-                        Button(onClick = onSignOut, modifier = Modifier.padding(top = 8.dp)) {
-                            Text("Sign out")
-                        }
-                    }
-                }
+        }
+    }
+}
+
+@Composable
+private fun CloudProfileSetupScreen(
+    isLoading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator()
+            Text("Verifying Firebase session and cloud profile…", modifier = Modifier.padding(top = 16.dp))
+        } else {
+            Text("Cloud profile is not ready", style = MaterialTheme.typography.titleLarge)
+            Text(error.orEmpty(), modifier = Modifier.padding(vertical = 12.dp))
+            Button(onClick = onRetry) { Text("Retry") }
+            Button(onClick = onSignOut, modifier = Modifier.padding(top = 8.dp)) {
+                Text("Sign out")
             }
         }
     }
