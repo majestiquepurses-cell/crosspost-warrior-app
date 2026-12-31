@@ -1,0 +1,150 @@
+name: Android debug APK
+
+on:
+  push:
+    paths:
+      - "crosspost-warrior-dec-31-2026-7-21-27-pm.zip"
+      - ".github/workflows/android-apk.yml"
+      - "app/**"
+      - "build.gradle.kts"
+      - "gradle/**"
+      - "gradle.properties"
+      - "settings.gradle.kts"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test Android app
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Extract ZIP and detect Android project
+        id: project
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import re
+          import stat
+          import zipfile
+          from pathlib import Path, PurePosixPath
+
+          archive = Path(os.environ["GITHUB_WORKSPACE"]) / "crosspost-warrior-dec-31-2026-7-21-27-pm.zip"
+          destination = Path(os.environ["RUNNER_TEMP"]) / "crosspost-warrior-source"
+          destination.mkdir(parents=True, exist_ok=True)
+
+          with zipfile.ZipFile(archive) as source:
+              for entry in source.infolist():
+                  path = PurePosixPath(entry.filename)
+                  mode = entry.external_attr >> 16
+                  if path.is_absolute() or ".." in path.parts or stat.S_ISLNK(mode):
+                      raise SystemExit(f"Unsafe ZIP entry: {entry.filename}")
+              source.extractall(destination)
+
+          roots = []
+          for settings in destination.rglob("settings.gradle*"):
+              root = settings.parent
+              if any((root / "app").glob("build.gradle*")):
+                  roots.append(root)
+
+          if len(roots) != 1:
+              raise SystemExit(f"Expected one Android Gradle project root, found {len(roots)}")
+          project = roots[0]
+          app_gradle = next((project / "app").glob("build.gradle*"))
+          if app_gradle.suffix not in {".gradle", ".kts"}:
+              raise SystemExit(f"Unsupported Android Gradle build file: {app_gradle}")
+
+          config = app_gradle.read_text(encoding="utf-8")
+          release_api = re.search(r"\brelease\(\s*(\d+)", config)
+          compile_api = re.search(r"\bcompileSdk(?:Version)?\s*(?:=\s*)?(\d+)", config)
+          match = release_api or compile_api
+          if not match:
+              raise SystemExit(f"Could not determine compileSdk from {app_gradle}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"root={project}\n")
+              output.write(f"compile_sdk={match.group(1)}\n")
+          print(f"Android Gradle project root: {project}")
+          print(f"compileSdk: {match.group(1)}")
+          PY
+
+      - name: Install Android platform
+        shell: bash
+        run: sdkmanager "platform-tools" "platforms;android-${{ steps.project.outputs.compile_sdk }}"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests and assemble debug APK
+        id: build
+        working-directory: ${{ steps.project.outputs.root }}
+        shell: bash
+        run: |
+          set -o pipefail
+          bash ./gradlew --no-daemon --stacktrace clean testDebugUnitTest assembleDebug 2>&1 \
+            | tee "$RUNNER_TEMP/android-build.log"
+
+      - name: Verify APK output
+        id: apk
+        if: success()
+        working-directory: ${{ steps.project.outputs.root }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$apk"
+          echo "path=$PWD/$apk" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Android debug APK"
+            echo
+            echo "Build and unit tests succeeded."
+            echo
+            echo "APK: \`$PWD/$apk\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload installable debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crosspost-warrior-debug-apk
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-build-logs
+          path: ${{ runner.temp }}/android-build.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Report build result
+        if: always()
+        shell: bash
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          APK_OUTCOME: ${{ steps.apk.outcome }}
+        run: |
+          if [[ "$BUILD_OUTCOME" == "success" && "$APK_OUTCOME" == "success" ]]; then
+            echo "Status: **SUCCESS** — installable debug APK uploaded as \`crosspost-warrior-debug-apk\`." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Status: **FAILED** — see this run's failed step and the \`android-build-logs\` artifact (if produced)." >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -1,0 +1,6 @@
+{
+  "summary":  "Implementation plan for Crosspost Warrior, a native Kotlin and Jetpack Compose Android application for video research, processing, Gemini AI optimization via Firebase AI Logic, batch workflow approval, and multi-platform publishing to YouTube, Facebook Pages, and TikTok with Firebase Auth and Cloud Firestore persistence.",
+  "updatedAt":  "2026-12-31T10:44:43.858494977Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}

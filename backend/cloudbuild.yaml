@@ -1,0 +1,35 @@
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/crosspost-warrior-extractor:$SHORT_SHA
+      - .
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - push
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/crosspost-warrior-extractor:$SHORT_SHA
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_SERVICE_NAME}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/crosspost-warrior-extractor:$SHORT_SHA
+      - --region=${_REGION}
+      - --platform=managed
+      - --memory=1Gi
+      - --cpu=1
+      - --timeout=600
+      - --concurrency=8
+      - --min-instances=0
+      - --max-instances=2
+      - --set-env-vars=CW_MAX_FILESIZE=500M,CW_MAX_CONCURRENT_JOBS=2,CW_RATE_LIMIT_PER_MIN=30
+
+substitutions:
+  _REGION: europe-west2
+  _REPO: crosspost-warrior
+  _SERVICE_NAME: crosspost-warrior-extractor
+
+images:
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/crosspost-warrior-extractor:$SHORT_SHA

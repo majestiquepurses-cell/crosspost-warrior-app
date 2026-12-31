@@ -1,0 +1,409 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalInt(data, key, minVal, maxVal) {
+      return !(key in data) || data[key] == null || (data[key] is int && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isOptionalNumber(data, key) {
+      return !(key in data) || data[key] == null || (data[key] is int || data[key] is float);
+    }
+
+    function isOptionalBool(data, key) {
+      return !(key in data) || data[key] == null || data[key] is bool;
+    }
+
+    function isOptionalTimestamp(data, key) {
+      return !(key in data) || data[key] == null || (data[key] is timestamp && data[key] <= request.time);
+    }
+
+    function isValidStringList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is string);
+    }
+
+    function isOptionalStringList(data, key, maxItems) {
+      return !(key in data) || data[key] == null || isValidStringList(data[key], maxItems);
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp && val <= request.time;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+             isBoundedString(data.displayName, 1, 120) &&
+             isOptionalString(data, 'email', 254) &&
+             isOptionalString(data, 'photoUrl', 1000) &&
+             data.autonomyMode in ['MANUAL', 'BATCH', 'ASSISTED'] &&
+             data.aiInvolvement in ['MANUAL', 'ASSIST', 'OPTIMIZE'] &&
+             data.exportQuality in ['BALANCED_720P', 'HIGH_1080P', 'SOURCE_SAFE'] &&
+             data.storageCapMb is int && data.storageCapMb >= 256 && data.storageCapMb <= 16384 &&
+             isBoundedString(data.timezone, 1, 80) &&
+             data.notificationsEnabled is bool &&
+             isOptionalBool(data, 'autoRetryFailed') &&
+             isOptionalBool(data, 'requirePublicApproval') &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVideo(data, userId) {
+      return data.userId == userId &&
+             isBoundedString(data.title, 1, 200) &&
+             isBoundedString(data.filename, 1, 255) &&
+             isBoundedString(data.localUri, 1, 2000) &&
+             isOptionalString(data, 'thumbnailBase64', 250000) &&
+             data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 86400000 &&
+             data.width is int && data.width >= 0 && data.width <= 16384 &&
+             data.height is int && data.height >= 0 && data.height <= 16384 &&
+             data.aspectRatio in ['PORTRAIT', 'LANDSCAPE', 'SQUARE'] &&
+             isBoundedString(data.mimeType, 1, 100) &&
+             data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 274877906944 &&
+             isBoundedString(data.sha256Hash, 1, 128) &&
+             isBoundedString(data.category, 1, 80) &&
+             isValidStringList(data.tags, 30) &&
+             data.rightsConfirmed is bool &&
+             data.processingStatus in ['IMPORTED', 'PROCESSING', 'READY', 'ERROR'] &&
+             data.publishingStatus in ['UNPUBLISHED', 'QUEUED', 'PUBLISHED', 'DRAFT_UPLOADED', 'PARTIAL', 'FAILED'] &&
+             isOptionalInt(data, 'trimStartMs', 0, 86400000) &&
+             isOptionalInt(data, 'trimEndMs', 0, 86400000) &&
+             isOptionalString(data, 'exportPreset', 80) &&
+             isOptionalString(data, 'sourceUrl', 2000) &&
+             isOptionalString(data, 'notes', 2000) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMetadataPackage(data, userId) {
+      return data.userId == userId &&
+             isValidId(data.videoId) &&
+             data.platform in ['YOUTUBE', 'FACEBOOK', 'TIKTOK'] &&
+             isBoundedString(data.title, 0, 300) &&
+             isOptionalStringList(data, 'alternateTitles', 10) &&
+             isBoundedString(data.description, 0, 5000) &&
+             isValidStringList(data.hashtags, 50) &&
+             isBoundedString(data.shortCaption, 0, 1000) &&
+             isBoundedString(data.longCaption, 0, 3000) &&
+             isBoundedString(data.tone, 1, 60) &&
+             isBoundedString(data.subjectSummary, 0, 1000) &&
+             isBoundedString(data.targetAudience, 0, 600) &&
+             isBoundedString(data.recommendedCategory, 0, 100) &&
+             isOptionalStringList(data, 'improvements', 20) &&
+             data.qualityScore is int && data.qualityScore >= 0 && data.qualityScore <= 100 &&
+             data.titleScore is int && data.titleScore >= 0 && data.titleScore <= 100 &&
+             data.descriptionScore is int && data.descriptionScore >= 0 && data.descriptionScore <= 100 &&
+             data.keywordScore is int && data.keywordScore >= 0 && data.keywordScore <= 100 &&
+             data.audienceScore is int && data.audienceScore >= 0 && data.audienceScore <= 100 &&
+             data.completenessScore is int && data.completenessScore >= 0 && data.completenessScore <= 100 &&
+             isBoundedString(data.scoreRationale, 0, 2000) &&
+             data.sourceType in ['GEMINI_AI_LOGIC', 'USER_AUTHORED'] &&
+             data.approved is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBatch(data, userId) {
+      return data.userId == userId &&
+             isBoundedString(data.name, 1, 160) &&
+             isValidStringList(data.videoIds, 50) &&
+             isValidStringList(data.platforms, 10) &&
+             data.state in ['QUEUED', 'PROCESSING', 'READY_FOR_REVIEW', 'APPROVED', 'UPLOADING', 'PROCESSING_ON_PLATFORM', 'PUBLISHED', 'DRAFT_UPLOADED', 'FAILED', 'AUTH_REQUIRED', 'REVIEW_REQUIRED'] &&
+             data.approved is bool &&
+             isOptionalString(data, 'approvedByUid', 128) &&
+             isOptionalTimestamp(data, 'approvedAt') &&
+             data.totalJobs is int && data.totalJobs >= 0 && data.totalJobs <= 500 &&
+             data.completedJobs is int && data.completedJobs >= 0 && data.completedJobs <= 500 &&
+             data.failedJobs is int && data.failedJobs >= 0 && data.failedJobs <= 500 &&
+             isOptionalString(data, 'notes', 2000) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPublishingJob(data, userId) {
+      return data.userId == userId &&
+             isValidId(data.batchId) &&
+             isValidId(data.videoId) &&
+             isBoundedString(data.videoTitle, 1, 200) &&
+             data.platform in ['YOUTUBE', 'FACEBOOK', 'TIKTOK'] &&
+             isBoundedString(data.idempotencyKey, 8, 160) &&
+             data.state in ['QUEUED', 'PROCESSING', 'READY_FOR_REVIEW', 'APPROVED', 'UPLOADING', 'PROCESSING_ON_PLATFORM', 'PUBLISHED', 'DRAFT_UPLOADED', 'FAILED', 'AUTH_REQUIRED', 'REVIEW_REQUIRED'] &&
+             data.bytesUploaded is int && data.bytesUploaded >= 0 &&
+             data.totalBytes is int && data.totalBytes >= 0 &&
+             data.retryCount is int && data.retryCount >= 0 && data.retryCount <= 100 &&
+             isBoundedString(data.privacyStatus, 1, 60) &&
+             isBoundedString(data.timezone, 1, 80) &&
+             isOptionalString(data, 'mode', 60) &&
+             isOptionalString(data, 'remoteId', 200) &&
+             isOptionalString(data, 'publishedUrl', 1000) &&
+             isOptionalInt(data, 'scheduledEpochMs', 0, 4102444800000) &&
+             isOptionalString(data, 'lastError', 2000) &&
+             isOptionalTimestamp(data, 'verifiedAt') &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPlatformConnection(data, userId) {
+      return data.userId == userId &&
+             data.platform in ['YOUTUBE', 'FACEBOOK', 'TIKTOK', 'GEMINI'] &&
+             data.status in ['DISCONNECTED', 'CONFIGURED_NOT_TESTED', 'CONNECTED', 'AUTH_REQUIRED', 'ERROR', 'REQUIRES_APPROVAL'] &&
+             isBoundedString(data.accountName, 0, 160) &&
+             isOptionalString(data, 'accountId', 160) &&
+             isValidStringList(data.grantedScopes, 30) &&
+             data.directPostAvailable is bool &&
+             isOptionalBool(data, 'clientConfigured') &&
+             isOptionalTimestamp(data, 'lastVerifiedAt') &&
+             isOptionalString(data, 'lastError', 2000) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAnalyticsSnapshot(data, userId) {
+      return data.userId == userId &&
+             data.platform in ['YOUTUBE', 'FACEBOOK', 'TIKTOK'] &&
+             isOptionalString(data, 'videoId', 128) &&
+             isOptionalString(data, 'videoTitle', 200) &&
+             isOptionalString(data, 'category', 80) &&
+             data.views is int && data.views >= 0 &&
+             data.likes is int && data.likes >= 0 &&
+             data.comments is int && data.comments >= 0 &&
+             data.shares is int && data.shares >= 0 &&
+             data.watchTimeSeconds is int && data.watchTimeSeconds >= 0 &&
+             isOptionalNumber(data, 'retentionPercent') &&
+             isOptionalNumber(data, 'engagementRate') &&
+             isBoundedString(data.sourceEndpoint, 1, 200) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidResearchItem(data, userId) {
+      return data.userId == userId &&
+             data.itemType in ['KEYWORD', 'TOPIC', 'IDEA', 'TREND'] &&
+             isBoundedString(data.title, 1, 200) &&
+             isBoundedString(data.notes, 0, 4000) &&
+             isValidStringList(data.platforms, 10) &&
+             data.saved is bool &&
+             isOptionalInt(data, 'targetDateEpochMs', 0, 4102444800000) &&
+             isOptionalString(data, 'sourceRef', 500) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidImprovementProposal(data, userId) {
+      return data.userId == userId &&
+             isBoundedString(data.problem, 1, 1000) &&
+             isBoundedString(data.proposedChange, 1, 1500) &&
+             isBoundedString(data.expectedBenefit, 1, 1000) &&
+             isBoundedString(data.risks, 1, 1000) &&
+             isBoundedString(data.testingProcedure, 1, 1500) &&
+             isBoundedString(data.targetPlatform, 1, 60) &&
+             data.status in ['PENDING', 'APPROVED', 'DISMISSED'] &&
+             data.sourceType in ['GEMINI_AI_LOGIC', 'USER_AUTHORED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidActivityLog(data, userId) {
+      return data.userId == userId &&
+             isBoundedString(data.action, 1, 160) &&
+             isBoundedString(data.category, 1, 80) &&
+             isBoundedString(data.detail, 0, 2000) &&
+             data.severity in ['INFO', 'SUCCESS', 'WARNING', 'ERROR'] &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'autonomyMode', 'aiInvolvement', 'exportQuality', 'storageCapMb', 'timezone', 'notificationsEnabled', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'autonomyMode', 'aiInvolvement', 'exportQuality', 'storageCapMb', 'timezone', 'notificationsEnabled', 'autoRetryFailed', 'requirePublicApproval', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'autonomyMode', 'aiInvolvement', 'exportQuality', 'storageCapMb', 'timezone', 'notificationsEnabled', 'autoRetryFailed', 'requirePublicApproval', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /videos/{videoId} {
+        allow get: if isOwner(userId) && isValidId(videoId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(videoId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'filename', 'localUri', 'durationMs', 'width', 'height', 'aspectRatio', 'mimeType', 'fileSizeBytes', 'sha256Hash', 'category', 'tags', 'rightsConfirmed', 'processingStatus', 'publishingStatus', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'filename', 'localUri', 'thumbnailBase64', 'durationMs', 'width', 'height', 'aspectRatio', 'mimeType', 'fileSizeBytes', 'sha256Hash', 'category', 'tags', 'rightsConfirmed', 'processingStatus', 'publishingStatus', 'trimStartMs', 'trimEndMs', 'exportPreset', 'sourceUrl', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidVideo(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(videoId) &&
+                         isValidVideo(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'thumbnailBase64', 'aspectRatio', 'category', 'tags', 'rightsConfirmed', 'processingStatus', 'publishingStatus', 'trimStartMs', 'trimEndMs', 'exportPreset', 'notes', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(videoId);
+      }
+
+      match /metadataPackages/{packageId} {
+        allow get: if isOwner(userId) && isValidId(packageId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(packageId) &&
+                         incoming().keys().hasAll(['userId', 'videoId', 'platform', 'title', 'description', 'hashtags', 'shortCaption', 'longCaption', 'tone', 'subjectSummary', 'targetAudience', 'recommendedCategory', 'qualityScore', 'titleScore', 'descriptionScore', 'keywordScore', 'audienceScore', 'completenessScore', 'scoreRationale', 'sourceType', 'approved', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'videoId', 'platform', 'title', 'alternateTitles', 'description', 'hashtags', 'shortCaption', 'longCaption', 'tone', 'subjectSummary', 'targetAudience', 'recommendedCategory', 'improvements', 'qualityScore', 'titleScore', 'descriptionScore', 'keywordScore', 'audienceScore', 'completenessScore', 'scoreRationale', 'sourceType', 'approved', 'createdAt', 'updatedAt']) &&
+                         isValidMetadataPackage(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(packageId) &&
+                         isValidMetadataPackage(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'alternateTitles', 'description', 'hashtags', 'shortCaption', 'longCaption', 'tone', 'subjectSummary', 'targetAudience', 'recommendedCategory', 'improvements', 'qualityScore', 'titleScore', 'descriptionScore', 'keywordScore', 'audienceScore', 'completenessScore', 'scoreRationale', 'sourceType', 'approved', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(packageId);
+      }
+
+      match /batches/{batchId} {
+        allow get: if isOwner(userId) && isValidId(batchId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(batchId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'videoIds', 'platforms', 'state', 'approved', 'totalJobs', 'completedJobs', 'failedJobs', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'videoIds', 'platforms', 'state', 'approved', 'approvedByUid', 'approvedAt', 'totalJobs', 'completedJobs', 'failedJobs', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidBatch(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(batchId) &&
+                         isValidBatch(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'videoIds', 'platforms', 'state', 'approved', 'approvedByUid', 'approvedAt', 'totalJobs', 'completedJobs', 'failedJobs', 'notes', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(batchId);
+      }
+
+      match /publishingJobs/{jobId} {
+        allow get: if isOwner(userId) && isValidId(jobId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(jobId) &&
+                         incoming().keys().hasAll(['userId', 'batchId', 'videoId', 'videoTitle', 'platform', 'idempotencyKey', 'state', 'bytesUploaded', 'totalBytes', 'retryCount', 'privacyStatus', 'timezone', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'batchId', 'videoId', 'videoTitle', 'platform', 'idempotencyKey', 'state', 'bytesUploaded', 'totalBytes', 'retryCount', 'privacyStatus', 'timezone', 'mode', 'remoteId', 'publishedUrl', 'scheduledEpochMs', 'lastError', 'verifiedAt', 'createdAt', 'updatedAt']) &&
+                         isValidPublishingJob(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(jobId) &&
+                         isValidPublishingJob(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().idempotencyKey == existing().idempotencyKey &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['state', 'bytesUploaded', 'totalBytes', 'retryCount', 'privacyStatus', 'timezone', 'mode', 'remoteId', 'publishedUrl', 'scheduledEpochMs', 'lastError', 'verifiedAt', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(jobId);
+      }
+
+      match /platformConnections/{platformId} {
+        allow get: if isOwner(userId) && isValidId(platformId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(platformId) &&
+                         incoming().keys().hasAll(['userId', 'platform', 'status', 'accountName', 'grantedScopes', 'directPostAvailable', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'platform', 'status', 'accountName', 'accountId', 'grantedScopes', 'directPostAvailable', 'clientConfigured', 'lastVerifiedAt', 'lastError', 'createdAt', 'updatedAt']) &&
+                         isValidPlatformConnection(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(platformId) &&
+                         isValidPlatformConnection(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().platform == existing().platform &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'accountName', 'accountId', 'grantedScopes', 'directPostAvailable', 'clientConfigured', 'lastVerifiedAt', 'lastError', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(platformId);
+      }
+
+      match /analyticsSnapshots/{snapshotId} {
+        allow get: if isOwner(userId) && isValidId(snapshotId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(snapshotId) &&
+                         incoming().keys().hasAll(['userId', 'platform', 'views', 'likes', 'comments', 'shares', 'watchTimeSeconds', 'sourceEndpoint', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'platform', 'videoId', 'videoTitle', 'category', 'views', 'likes', 'comments', 'shares', 'watchTimeSeconds', 'retentionPercent', 'engagementRate', 'sourceEndpoint', 'createdAt']) &&
+                         isValidAnalyticsSnapshot(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(snapshotId);
+      }
+
+      match /researchItems/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().keys().hasAll(['userId', 'itemType', 'title', 'notes', 'platforms', 'saved', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'itemType', 'title', 'notes', 'platforms', 'saved', 'targetDateEpochMs', 'sourceRef', 'createdAt', 'updatedAt']) &&
+                         isValidResearchItem(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         isValidResearchItem(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['itemType', 'title', 'notes', 'platforms', 'saved', 'targetDateEpochMs', 'sourceRef', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      match /improvementProposals/{proposalId} {
+        allow get: if isOwner(userId) && isValidId(proposalId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(proposalId) &&
+                         incoming().keys().hasAll(['userId', 'problem', 'proposedChange', 'expectedBenefit', 'risks', 'testingProcedure', 'targetPlatform', 'status', 'sourceType', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'problem', 'proposedChange', 'expectedBenefit', 'risks', 'testingProcedure', 'targetPlatform', 'status', 'sourceType', 'createdAt', 'updatedAt']) &&
+                         isValidImprovementProposal(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(proposalId) &&
+                         isValidImprovementProposal(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(proposalId);
+      }
+
+      match /activityLogs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().keys().hasAll(['userId', 'action', 'category', 'detail', 'severity', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'action', 'category', 'detail', 'severity', 'createdAt']) &&
+                         isValidActivityLog(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Crosspost Warrior",
+  "description": "AI-powered video library, optimization studio, batch workflow approval, and multi-platform publishing command center for YouTube, Facebook Pages, and TikTok.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
