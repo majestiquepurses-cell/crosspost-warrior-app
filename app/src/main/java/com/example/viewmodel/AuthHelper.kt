@@ -33,6 +33,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -63,8 +64,7 @@ fun authenticationFailureMessage(error: Throwable): String {
     val chain = generateSequence(error) { it.cause }.toList()
     val firebaseError = chain.filterIsInstance<FirebaseAuthException>().firstOrNull()
     val firestoreError = chain.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
-    val type = chain.firstOrNull { it is androidx.credentials.exceptions.CredentialException }
-        ?.let { (it as androidx.credentials.exceptions.CredentialException).type }
+    val type = chain.filterIsInstance<GetCredentialException>().firstOrNull()?.type
     val (category, action) = when {
         chain.any { it is GetCredentialCancellationException } ->
             "CANCELLED" to "Google account selection was cancelled. Choose an account to continue."
