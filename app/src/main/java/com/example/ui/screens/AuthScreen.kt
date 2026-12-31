@@ -42,16 +42,24 @@ fun AuthScreen(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isAutoSignInInProgress by remember { mutableStateOf(false) }
 
     LaunchedEffect(attemptAutomaticSignIn) {
         if (attemptAutomaticSignIn) {
+            isAutoSignInInProgress = true
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
-                onAuthSuccess = onAuthSuccess,
-                onUnauthenticated = {},
+                onAuthSuccess = {
+                    isAutoSignInInProgress = false
+                    onAuthSuccess()
+                },
+                onUnauthenticated = { isAutoSignInInProgress = false },
                 scope = scope,
-                onAuthError = { errorMessage = it }
+                onAuthError = {
+                    isAutoSignInInProgress = false
+                    errorMessage = it
+                }
             )
         }
     }
@@ -156,12 +164,23 @@ fun AuthScreen(
             }
 
             GoogleSignInButton(
+                enabled = !isAutoSignInInProgress,
                 onAuthSuccess = {
                     errorMessage = null
                     onAuthSuccess()
                 },
                 onAuthError = { errorMessage = it }
             )
+
+            if (isAutoSignInInProgress) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text("Checking saved Google account…", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                }
+            }
 
             OutlinedButton(
                 onClick = onContinueAsGuest,
