@@ -43,6 +43,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -61,6 +62,7 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
 fun authenticationFailureMessage(error: Throwable): String {
     val chain = generateSequence(error) { it.cause }.toList()
     val firebaseError = chain.filterIsInstance<FirebaseAuthException>().firstOrNull()
+    val firestoreError = chain.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
     val type = chain.firstOrNull { it is androidx.credentials.exceptions.CredentialException }
         ?.let { (it as androidx.credentials.exceptions.CredentialException).type }
     val (category, action) = when {
@@ -81,6 +83,14 @@ fun authenticationFailureMessage(error: Throwable): String {
             "SESSION_EXPIRED" to "The Firebase session expired. Sign in with Google again."
         firebaseError?.errorCode?.contains("OPERATION_NOT_ALLOWED", ignoreCase = true) == true ->
             "PROVIDER_DISABLED" to "Google sign-in is disabled in Firebase Authentication."
+        firestoreError?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+            "FIRESTORE_PERMISSION" to "Firebase Authentication succeeded, but Firestore denied profile setup. Deploy rules for the configured database and verify users/{uid} access."
+        firestoreError?.code == FirebaseFirestoreException.Code.UNAUTHENTICATED ->
+            "FIRESTORE_AUTHENTICATION" to "Firestore did not accept the Firebase session. Sign in again and verify the configured Firebase project."
+        firestoreError?.code == FirebaseFirestoreException.Code.UNAVAILABLE ->
+            "FIRESTORE_UNAVAILABLE" to "Firebase Authentication succeeded, but Firestore is unavailable. Check connectivity and retry."
+        firestoreError != null ->
+            "FIRESTORE_PROFILE" to "Firebase Authentication succeeded, but Firestore profile setup failed. Verify the named database and deployed rules."
         firebaseError != null ->
             "FIREBASE_AUTH" to "Firebase Authentication rejected sign-in. Verify the Google provider, OAuth clients, and consent-screen test users."
         chain.any { it is androidx.credentials.exceptions.GetCredentialProviderConfigurationException } ->
@@ -91,6 +101,7 @@ fun authenticationFailureMessage(error: Throwable): String {
             "CREDENTIAL" to "Google sign-in failed. Check Play Services, internet access, and the Firebase OAuth configuration."
     }
     val errorCode = firebaseError?.errorCode?.let { " Firebase code=$it." }.orEmpty()
+        .ifBlank { firestoreError?.code?.let { " Firestore code=$it." }.orEmpty() }
     val credentialType = type?.let { " Credential type=$it." }.orEmpty()
     return "$category: $action$errorCode$credentialType"
 }

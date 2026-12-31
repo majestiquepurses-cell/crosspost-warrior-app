@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
                             e
                         )
                         profileSetupError =
-                            "Cloud profile setup failed (${e.javaClass.simpleName}): ${e.localizedMessage ?: "Unknown Firebase error"}"
+                            authenticationFailureMessage(e)
                     }
                 }
 

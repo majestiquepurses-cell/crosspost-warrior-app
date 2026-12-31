@@ -9,6 +9,7 @@ import com.example.viewmodel.completeGoogleSignIn
 import com.example.viewmodel.authenticationFailureMessage
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
@@ -58,6 +59,21 @@ class AuthenticationFailureTest {
 
         assertTrue(message.startsWith("USER_DISABLED:"))
         assertTrue(message.contains("Contact the project administrator"))
+    }
+
+    @Test
+    fun firestorePermissionFailureIsDistinctFromAuthenticationFailure() {
+        val error = FirebaseFirestoreException(
+            "Rules denied profile setup",
+            null,
+            FirebaseFirestoreException.Code.PERMISSION_DENIED
+        )
+
+        val message = authenticationFailureMessage(error)
+
+        assertTrue(message.startsWith("FIRESTORE_PERMISSION:"))
+        assertTrue(message.contains("deploy rules"))
+        assertTrue(message.contains("Firestore code=PERMISSION_DENIED"))
     }
 
     @Test
