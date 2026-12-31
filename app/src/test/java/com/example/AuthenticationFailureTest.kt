@@ -65,7 +65,7 @@ class AuthenticationFailureTest {
     fun firestorePermissionFailureIsDistinctFromAuthenticationFailure() {
         val error = FirebaseFirestoreException(
             "Rules denied profile setup",
-            null,
+            IllegalStateException("Permission denied by test rules"),
             FirebaseFirestoreException.Code.PERMISSION_DENIED
         )
 
