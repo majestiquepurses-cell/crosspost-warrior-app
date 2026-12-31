@@ -224,6 +224,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            Intent.ACTION_VIEW -> {
+                val data = intent.data
+                if (data?.scheme == "crosspostwarrior" && data.host == "oauth") {
+                    pendingOAuthUri = data
+                }
+            }
+
             @Composable
             private fun CloudProfileSetupScreen(
                 isLoading: Boolean,
@@ -247,12 +254,6 @@ class MainActivity : ComponentActivity() {
                             Text("Sign out")
                         }
                     }
-                }
-            }
-            Intent.ACTION_VIEW -> {
-                val data = intent.data
-                if (data?.scheme == "crosspostwarrior" && data.host == "oauth") {
-                    pendingOAuthUri = data
                 }
             }
         }
