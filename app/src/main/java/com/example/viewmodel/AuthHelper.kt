@@ -69,7 +69,7 @@ fun authenticationFailureMessage(error: Throwable): String {
         chain.any { it is GetCredentialCancellationException } ->
             "CANCELLED" to "Google account selection was cancelled. Choose an account to continue."
         chain.any { it is NoCredentialException } ->
-            "NO_CREDENTIAL" to "No Google account is available. Add an account in Android Settings and retry."
+            "NO_CREDENTIAL" to "No Google credential is available. Add an account in Android Settings or tap Sign in with Google to choose an account."
         error is TimeoutCancellationException ->
             "TIMEOUT" to "Sign-in timed out. Check your connection and retry."
         firebaseError?.errorCode?.contains("NETWORK", ignoreCase = true) == true ->
@@ -235,6 +235,7 @@ fun attemptAutoSignIn(
             onAuthSuccess()
         } catch (e: GetCredentialCancellationException) {
             Log.i("Auth", "Automatic account selection cancelled by the user.")
+            onAuthError(authenticationFailureMessage(e))
             onUnauthenticated()
         } catch (e: NoCredentialException) {
             Log.i("Auth", "No authorized Google credential is available for automatic sign-in.")
@@ -260,7 +261,6 @@ fun onGoogleSignInClicked(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {},
     onAuthLoading: (Boolean) -> Unit = {}
 ) {
     val activity = context.findActivity() ?: run {
@@ -298,7 +298,7 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             onAuthLoading(false)
             Log.i("Auth", "Google Sign-In flow cancelled by the user.")
-            onAuthCancelled()
+            onAuthError(authenticationFailureMessage(e))
         } catch (e: TimeoutCancellationException) {
             onAuthLoading(false)
             Log.e("Auth", "Google Sign-In timed out.", e)
@@ -361,7 +361,6 @@ fun GoogleSignInButton(
                     onAuthError(msg)
                 },
                 scope = scope,
-                onAuthCancelled = { isLoading = false }
             )
         },
         enabled = enabled && !isLoading,

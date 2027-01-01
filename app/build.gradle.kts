@@ -8,10 +8,7 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
-val stableDebugKeystore = file("${rootDir}/ci-debug.keystore")
-val stableDebugStorePassword = System.getenv("ANDROID_DEBUG_KEYSTORE_PASSWORD")
-val stableDebugKeyAlias = System.getenv("ANDROID_DEBUG_KEY_ALIAS")
-val stableDebugKeyPassword = System.getenv("ANDROID_DEBUG_KEY_PASSWORD")
+val stableDebugKeystore = file("${rootDir}/debug.keystore")
 
 android {
   namespace = "com.example"
@@ -32,9 +29,9 @@ android {
   signingConfigs {
     create("ciDebug") {
       storeFile = stableDebugKeystore
-      storePassword = stableDebugStorePassword.orEmpty()
-      keyAlias = stableDebugKeyAlias.orEmpty()
-      keyPassword = stableDebugKeyPassword.orEmpty()
+      storePassword = "android"
+      keyAlias = "androiddebugkey"
+      keyPassword = "android"
     }
     create("release") {
       val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"

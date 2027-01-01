@@ -5,10 +5,13 @@ extractor backend in `backend/`.
 
 ## Build a debug APK
 
-The **Android debug APK** GitHub Actions workflow runs when the project ZIP, Android
-sources/build files, or the workflow changes. It can also be started manually from
-the repository's **Actions** tab. A successful run publishes the installable
-`crosspost-warrior-debug-apk` artifact; failed runs upload the Gradle build log.
+The **Android debug APK** GitHub Actions workflow builds the checked-out project
+sources when Android sources/build files or the workflow change. It can also be
+started manually from the repository's **Actions** tab. A successful run publishes
+the installable `crosspost-warrior-debug-apk` artifact; failed runs upload the
+Gradle build log. Configure all four `ANDROID_DEBUG_*` Actions secrets described
+in [FIREBASE_SETUP_CHECKLIST.md](FIREBASE_SETUP_CHECKLIST.md); the workflow does
+not produce an APK with a temporary signing key.
 
 For a local build, open the repository in Android Studio or run
 `bash ./gradlew testDebugUnitTest assembleDebug` with JDK 17 and the Android SDK
@@ -37,8 +40,7 @@ Keystore-backed storage.
 The debug APK is intended for development and sideloading, not Play Store release.
 Release publishing requires a separately managed upload keystore and credentials.
 
-See [FIREBASE_SETUP_CHECKLIST.md](FIREBASE_SETUP_CHECKLIST.md) for Google OAuth
-fingerprints, App Check registration, Firebase AI Logic, named Firestore setup, and
-stable CI debug-signing secrets. [FEATURE_AUDIT.md](FEATURE_AUDIT.md) and
-[TEST_MATRIX.md](TEST_MATRIX.md) distinguish implemented code from integrations
-that still need provider approval or manual device verification.
+See [FIREBASE_SETUP_CHECKLIST.md](FIREBASE_SETUP_CHECKLIST.md) for signing secrets,
+Google OAuth fingerprints, the in-app App Check debug-token setup, Firebase AI Logic,
+and named Firestore setup. [TEST_MATRIX.md](TEST_MATRIX.md) distinguishes automated
+coverage from device- and Firebase Console-only checks.

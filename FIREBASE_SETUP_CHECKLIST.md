@@ -43,12 +43,14 @@ project administrator.
 
 The workflow accepts one private keystore through GitHub Actions secrets. Never
 commit the keystore or put its passwords in Gradle files, `.env`, or workflow YAML.
-Generate a private debug key locally (use a strong password when `keytool` prompts):
+Generate a private debug key locally (use a strong password when `keytool` prompts).
+CI imports it into the expected `debug.keystore` using alias `androiddebugkey` and
+store/key password `android`:
 
 ```sh
 keytool -genkeypair -v \
   -keystore crosspost-warrior-ci-debug.keystore \
-  -alias crosspost-warrior-debug \
+  -alias androiddebugkey \
   -keyalg RSA -keysize 2048 -validity 10000
 base64 < crosspost-warrior-ci-debug.keystore | tr -d '\n'
 ```
@@ -57,7 +59,7 @@ In the repository's **Settings → Secrets and variables → Actions**, add:
 
 - `ANDROID_DEBUG_KEYSTORE_BASE64`: the base64 output above.
 - `ANDROID_DEBUG_KEYSTORE_PASSWORD`: the store password used when generating it.
-- `ANDROID_DEBUG_KEY_ALIAS`: `crosspost-warrior-debug` (or the chosen alias).
+- `ANDROID_DEBUG_KEY_ALIAS`: `androiddebugkey` (or the alias used to create the key).
 - `ANDROID_DEBUG_KEY_PASSWORD`: that key's password.
 
 Alternatively, with `gh` authenticated and repository secret-write permission:
@@ -70,21 +72,21 @@ base64 < crosspost-warrior-ci-debug.keystore | tr -d '\n' |
 Set the other three secrets through the GitHub Actions secret settings page (or
 pipe each value to its matching `gh secret set` command).
 
-The workflow validates the keystore, uses it for the debug APK, and prints the APK
-certificate fingerprints. If the secrets are absent, it intentionally falls back to
-Gradle's runner-local debug key so the build remains usable; that fallback key is
-not stable across hosted runners and Google sign-in may fail until stable signing
-secrets are configured. The current CI session cannot read or set repository Actions
+The workflow validates the keystore, imports it into the exact format expected by
+Gradle, signs the debug APK, and prints the APK certificate fingerprints. The
+workflow fails if any of the four secrets is absent; it never falls back to a
+runner-local key. The current CI session cannot read or set repository Actions
 secrets.
 
 ## Firebase App Check
 
 - [ ] In Firebase Console → App Check, select the Android app with the exact package
   `com.aistudio.crosspostwarrior.xqvmtk`.
-- [ ] For local/debug builds, install the app and read the SDK-generated debug token
-  from Android Studio Logcat (`AppCheckInit` / Firebase App Check logs). Register
-  that token under the app's App Check debug-token management page. Do not copy the
-  token into source, CI output, or a commit.
+- [ ] For debug builds, open **API & Integrations** → **Firebase App Check debug
+  setup** → **Load this device's token**, then copy the token into the app's
+  Firebase App Check debug-token list in Console. This avoids needing Android
+  Studio/Logcat. The in-app action is debug-build-only; do not share the token,
+  add it to source, CI output, or a commit.
 - [ ] A missing or unregistered debug token normally causes an App Check rejection
   when an enforced Firebase product is called. Register the newly generated token,
   reinstall only if needed, and retry **Integrations → Gemini → Test Connection**.
@@ -125,9 +127,9 @@ secrets.
 
 ## Manual device acceptance
 
-CI checks generated OAuth client configuration, package identity, stable/actual
-APK signer fingerprints, unit tests, lint, and emulator UI tests. It cannot perform
-interactive Google account selection or access private Firebase Console settings.
-Manually test sign-in, session restart, sign-out/re-login, App Check, profile sync,
-and a real Gemini test on a device/account authorized in the project's OAuth
-consent-screen configuration.
+CI checks generated OAuth client configuration, package identity, APK signer
+fingerprints, and unit tests. Lint is report-only; the workflow does not run
+emulator UI tests. It cannot perform interactive Google account selection or access
+private Firebase Console settings. Manually test sign-in, session restart,
+sign-out/re-login, App Check, profile sync, and a real Gemini test on a device/account
+authorized in the project's OAuth consent-screen configuration.
