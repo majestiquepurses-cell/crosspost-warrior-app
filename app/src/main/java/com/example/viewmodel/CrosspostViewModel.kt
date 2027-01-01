@@ -190,6 +190,9 @@ class CrosspostViewModel(
         if (!isGuestMode && firestore != null) {
             viewModelScope.launch {
                 firestore.ensureUserProfileInitialized()
+                    .onFailure { err ->
+                        emitNotice("Cloud profile sync failed: ${err.localizedMessage ?: "check Firestore rules/network."}")
+                    }
             }
         }
     }
@@ -552,7 +555,7 @@ class CrosspostViewModel(
                     )
                     appendGuestLog("AI_OPTIMIZED", "AI_STUDIO", "Generated ${platform.label} metadata for '${video.title}' (Score ${gen.qualityScore}/100).", "SUCCESS")
                 } else {
-                    fs.saveMetadataPackage(pkg)
+                    val saveRes = fs.saveMetadataPackage(pkg)
                     fs.updateConnection(
                         service = ServiceType.GEMINI,
                         status = ConnectionStatus.CONNECTED,
@@ -560,6 +563,11 @@ class CrosspostViewModel(
                         clientConfigured = true,
                         markVerified = true
                     )
+                    if (saveRes.isFailure) {
+                        val saveErr = saveRes.exceptionOrNull()?.localizedMessage ?: "Cloud save failed."
+                        _aiState.value = AiOperationState(lastError = "Generated metadata, but saving to Firestore failed: $saveErr")
+                        return@onSuccess
+                    }
                     fs.logActivity("AI_OPTIMIZED", "AI_STUDIO", "Generated ${platform.label} metadata for '${video.title}' (Score ${gen.qualityScore}/100).", "SUCCESS")
                 }
                 _aiState.value = AiOperationState(lastSuccessMessage = "${platform.label} metadata generated (Score ${gen.qualityScore}/100).")
@@ -977,7 +985,12 @@ class CrosspostViewModel(
                         )
                         guestProposals.update { listOf(saved) + it }
                     } else {
-                        fs.addImprovementProposal(proposal)
+                        val saveRes = fs.addImprovementProposal(proposal)
+                        if (saveRes.isFailure) {
+                            val saveErr = saveRes.exceptionOrNull()?.localizedMessage ?: "Cloud save failed."
+                            _aiState.value = AiOperationState(lastError = "Proposal generated, but saving to Firestore failed: $saveErr")
+                            return@onSuccess
+                        }
                     }
                     _aiState.value = AiOperationState(lastSuccessMessage = "New optimization proposal added for review.")
                 }
@@ -999,6 +1012,7 @@ class CrosspostViewModel(
             } else {
                 fs.updateProposalStatus(proposalId, status)
                     .onSuccess { emitNotice("Proposal marked $status.") }
+                    .onFailure { emitNotice(it.localizedMessage ?: "Failed to update proposal status.") }
             }
         }
     }

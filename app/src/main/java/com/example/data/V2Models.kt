@@ -8,6 +8,7 @@ enum class SourceClassification(val label: String) {
     UNSUPPORTED_DRM("DRM / Blocked"),
     INVALID("Invalid URL")
 }
+
 enum class QueueItemStatus(val label: String) {
     QUEUED("Queued"),
     EXTRACTING("Extracting"),
@@ -21,6 +22,7 @@ enum class QueueItemStatus(val label: String) {
     SKIPPED_DUPLICATE("Duplicate"),
     BACKEND_REQUIRED("Needs Backend")
 }
+
 enum class DiscoverySourcePlatform(
     val label: String,
     val liveSupported: Boolean,
@@ -493,3 +495,4 @@ object DemoDataCatalog {
         return BulkUrlParser.filterAndSortDiscovered(ViralIntelligenceEngine.scoreAll(effective), filter)
     }
 }
+

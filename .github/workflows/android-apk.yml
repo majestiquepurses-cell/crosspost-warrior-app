@@ -40,14 +40,15 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: |
-            platform-tools
-            platforms;android-36
-            build-tools;36.0.0
+          packages: platform-tools
 
       - name: Install Android SDK licenses
         shell: bash
         run: yes | sdkmanager --licenses >/dev/null || true
+
+      - name: Install Android platform and build tools
+        shell: bash
+        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
 
       - name: Configure debug signing key
         shell: bash

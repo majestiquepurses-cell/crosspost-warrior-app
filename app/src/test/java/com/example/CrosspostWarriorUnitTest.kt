@@ -22,6 +22,7 @@ class CrosspostWarriorUnitTest {
         assertTrue(SafeUrlValidator.isBlockedAddress(InetAddress.getByName("172.16.0.1")))
         assertFalse(SafeUrlValidator.isBlockedAddress(InetAddress.getByName("93.184.216.34")))
     }
+
     @Test
     fun safeUrlValidator_allowsOnlyVideoMimeTypes() {
         assertTrue(SafeUrlValidator.isAllowedMimeType("video/mp4"))
@@ -30,6 +31,7 @@ class CrosspostWarriorUnitTest {
         assertFalse(SafeUrlValidator.isAllowedMimeType("text/html"))
         assertFalse(SafeUrlValidator.isAllowedMimeType("application/x-dex"))
     }
+
     @Test
     fun aspectRatioPreset_detectsOrientationAccurately() {
         assertEquals(AspectRatioPreset.PORTRAIT, AspectRatioPreset.detect(1080, 1920))
@@ -326,3 +328,4 @@ class CrosspostWarriorUnitTest {
         assertTrue(items.all { it.title.startsWith("[DEMO]") })
     }
 }
+

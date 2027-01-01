@@ -1,46 +1,22 @@
-# Crosspost Warrior
+<div align="center">
+<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
+</div>
 
-Native Android app built with Kotlin and Jetpack Compose, with a companion FastAPI
-extractor backend in `backend/`.
+# Run and deploy your AI Studio app
 
-## Build a debug APK
+This contains everything you need to run your app locally.
 
-The **Android debug APK** GitHub Actions workflow builds the checked-out project
-sources when Android sources/build files or the workflow change. It can also be
-started manually from the repository's **Actions** tab. A successful run publishes
-the installable `crosspost-warrior-debug-apk` artifact; failed runs upload the
-Gradle build log. Configure all four `ANDROID_DEBUG_*` Actions secrets described
-in [FIREBASE_SETUP_CHECKLIST.md](FIREBASE_SETUP_CHECKLIST.md); the workflow does
-not produce an APK with a temporary signing key.
+View your app in AI Studio: https://ai.studio/apps/8eb4a519-c3ea-4fd3-8c4e-1077f9ff1b59
 
-For a local build, open the repository in Android Studio or run
-`bash ./gradlew testDebugUnitTest assembleDebug` with JDK 17 and the Android SDK
-platform matching `compileSdk` installed. The APK is written to
-`app/build/outputs/apk/debug/app-debug.apk`.
+## Run Locally
 
-## Integrations and configuration
+**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
 
-Firebase Auth, Firestore, App Check, and Firebase AI Logic use the project's
-Firebase Android configuration. Gemini access is through Firebase AI Logic; do not
-add a Gemini API key to the app. Social-platform publishing requires credentials,
-OAuth app setup, and applicable platform permissions. Viral discovery is live only
-for supported sources with their required access; the app marks other sources as
-restricted or backend-dependent.
 
-Scheduled publish timestamps can be saved and displayed, but this repository does
-not include a background worker that automatically publishes at those times.
-Analytics displays snapshots available from connected integrations; it does not
-run a background polling service.
-
-Video extraction beyond direct HTTPS downloads requires deploying the companion
-`backend/` service with `yt-dlp`, FFmpeg, and a securely configured
-`EXTRACTOR_API_KEY`. The app stores the backend URL and bearer key in Android
-Keystore-backed storage.
-
-The debug APK is intended for development and sideloading, not Play Store release.
-Release publishing requires a separately managed upload keystore and credentials.
-
-See [FIREBASE_SETUP_CHECKLIST.md](FIREBASE_SETUP_CHECKLIST.md) for signing secrets,
-Google OAuth fingerprints, the in-app App Check debug-token setup, Firebase AI Logic,
-and named Firestore setup. [TEST_MATRIX.md](TEST_MATRIX.md) distinguishes automated
-coverage from device- and Firebase Console-only checks.
+1. Open Android Studio
+2. Select **Open** and choose the directory containing this project
+3. Allow Android Studio to fix any incompatibilities as it imports the project.
+4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
+5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
+6. Run the app on an emulator or physical device
+7. If you have already published your app in AI Studio, please [request upload key reset](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) in Google Play Console.

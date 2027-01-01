@@ -2,9 +2,12 @@ package com.example.data
 
 import android.util.Log
 import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
@@ -13,146 +16,50 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 private const val TAG = "GeminiAiRepository"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 
-enum class AiFailureCategory(val label: String) {
-    APP_CHECK("App Check rejected the request"),
-    AUTHENTICATION("Firebase authentication failed"),
-    CONFIGURATION("Firebase AI Logic is not configured"),
-    PERMISSION("Firebase AI Logic access was denied"),
-    QUOTA("Gemini quota or rate limit exceeded"),
-    MODEL_UNAVAILABLE("Gemini model is unavailable"),
-    INVALID_REQUEST("Gemini rejected the request"),
-    NETWORK("Network connection failed"),
-    TIMEOUT("Gemini request timed out"),
-    EMPTY_RESPONSE("Gemini returned an empty response"),
-    INVALID_RESPONSE("Gemini returned an invalid response"),
-    SERVER("Firebase AI Logic server error"),
-    UNKNOWN("Firebase AI Logic request failed")
+private val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_PHRASES = listOf(
+    "unavailable", "overloaded", "high demand", "resource exhausted",
+    "resource_exhausted", "quota", "rate limit", "too many requests", "deadline exceeded"
+)
+
+internal fun stripMarkdownCodeFences(raw: String): String {
+    val trimmed = raw.trim()
+    if (!trimmed.startsWith("```")) return trimmed
+    val withoutStart = trimmed.removePrefix("```json").removePrefix("```JSON").removePrefix("```")
+    return withoutStart.removeSuffix("```").trim()
 }
 
-object AiFailureClassifier {
-    private val httpCode = Regex("""(?:HTTP(?: status)?\s*|code[=: ]+)(\d{3})""", RegexOption.IGNORE_CASE)
-
-    fun classify(error: Throwable): AiFailureCategory {
-        val chain = generateSequence(error) { it.cause }.toList()
-        val messages = chain.joinToString(" ") { "${it.javaClass.simpleName} ${it.message.orEmpty()}" }
-            .lowercase()
-        val code = httpCode.find(messages)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        return when {
-            "app check" in messages || "app_check" in messages || "appcheck" in messages ->
-                AiFailureCategory.APP_CHECK
-            "firebaseauth" in messages || "unauthenticated" in messages || code == 401 ->
-                AiFailureCategory.AUTHENTICATION
-            "api key" in messages || "api_key" in messages || "not enabled" in messages ||
-                "configuration" in messages || "billing" in messages ->
-                AiFailureCategory.CONFIGURATION
-            "empty response" in messages -> AiFailureCategory.EMPTY_RESPONSE
-            "missing required field" in messages || "invalid score" in messages ||
-                "jsonexception" in messages || "malformed json" in messages ->
-                AiFailureCategory.INVALID_RESPONSE
-            code == 429 || "quota" in messages || "resource exhausted" in messages ||
-                "resource_exhausted" in messages || "rate limit" in messages ->
-                AiFailureCategory.QUOTA
-            code == 404 || "model not found" in messages || "model is not found" in messages ->
-                AiFailureCategory.MODEL_UNAVAILABLE
-            code == 400 || "invalid argument" in messages || "bad request" in messages ->
-                AiFailureCategory.INVALID_REQUEST
-            code == 403 || "permission denied" in messages || "forbidden" in messages ->
-                AiFailureCategory.PERMISSION
-            error is TimeoutCancellationException || "timeout" in messages || "deadline exceeded" in messages ->
-                AiFailureCategory.TIMEOUT
-            chain.any { it is IOException } || "unknownhost" in messages ||
-                "no network" in messages || "connection reset" in messages ->
-                AiFailureCategory.NETWORK
-            code != null && code >= 500 || "unavailable" in messages || "overloaded" in messages ->
-                AiFailureCategory.SERVER
-            else -> AiFailureCategory.UNKNOWN
-        }
-    }
-
-    fun userMessage(error: Throwable): String {
-        val category = classify(error)
-        val code = httpCode.find(generateSequence(error) { it.cause }.joinToString(" ") { it.message.orEmpty() })
-            ?.groupValues?.getOrNull(1)
-        val codeSuffix = code?.let { " (HTTP $it)" }.orEmpty()
-        val detail = when (category) {
-            AiFailureCategory.APP_CHECK ->
-                "Register this app's current Firebase App Check debug token, or verify Play Integrity setup."
-            AiFailureCategory.AUTHENTICATION -> "Sign in again and retry."
-            AiFailureCategory.CONFIGURATION ->
-                "Enable Firebase AI Logic and the Gemini Developer API for the Firebase project."
-            AiFailureCategory.PERMISSION ->
-                "Check Firebase AI Logic provider access, App Check enforcement, and project permissions."
-            AiFailureCategory.QUOTA -> "Check the Gemini API quota and retry after the reset."
-            AiFailureCategory.MODEL_UNAVAILABLE -> "Check the model availability for the configured Gemini provider."
-            AiFailureCategory.INVALID_REQUEST -> "Review the request and structured response schema."
-            AiFailureCategory.NETWORK -> "Check connectivity and retry."
-            AiFailureCategory.TIMEOUT -> "The service did not respond in time; retry."
-            AiFailureCategory.EMPTY_RESPONSE -> "Retry the request; no generated content was received."
-            AiFailureCategory.INVALID_RESPONSE -> "Retry; the returned content did not match the required response format."
-            AiFailureCategory.SERVER -> "Firebase AI Logic or Gemini is temporarily unavailable; retry."
-            AiFailureCategory.UNKNOWN -> "Review diagnostic logs for the underlying Firebase AI Logic error."
-        }
-        return "${category.label}$codeSuffix. $detail"
-    }
-
-    fun shouldRetryWithFallback(error: Throwable): Boolean = when (classify(error)) {
-        AiFailureCategory.MODEL_UNAVAILABLE,
-        AiFailureCategory.NETWORK,
-        AiFailureCategory.TIMEOUT,
-        AiFailureCategory.SERVER -> true
-        AiFailureCategory.APP_CHECK,
-        AiFailureCategory.AUTHENTICATION,
-        AiFailureCategory.CONFIGURATION,
-        AiFailureCategory.PERMISSION,
-        AiFailureCategory.QUOTA,
-        AiFailureCategory.INVALID_REQUEST,
-        AiFailureCategory.EMPTY_RESPONSE,
-        AiFailureCategory.INVALID_RESPONSE,
-        AiFailureCategory.UNKNOWN -> false
+internal fun formatAiError(error: Throwable): String {
+    val msg = error.message.orEmpty()
+    val lower = msg.lowercase()
+    return when {
+        "app check" in lower || "403" in lower || "unauthenticated" in lower || "permission_denied" in lower ->
+            "Firebase App Check rejected this Gemini request (HTTP 403). If running a sideloaded debug build, register the Logcat debug token in Firebase Console -> App Check."
+        error is QuotaExceededException || "429" in lower || "resource_exhausted" in lower || "quota" in lower || "rate limit" in lower ->
+            "Gemini rate limit or quota reached. Wait a moment and try again."
+        error is RequestTimeoutException || error is TimeoutCancellationException || error is SocketTimeoutException || "504" in lower || "deadline exceeded" in lower ->
+            "Gemini request timed out. Check your connection and try again."
+        error is UnknownHostException || error is ConnectException || error is IOException ->
+            "Unable to reach Firebase AI Logic. Check your internet connection and retry."
+        error is JSONException ->
+            "Gemini returned an unexpected response format. Please retry the request."
+        error is IllegalStateException || error is IllegalArgumentException ->
+            msg.ifBlank { "Gemini AI request could not be completed." }
+        else -> msg.ifBlank { "Gemini AI request failed. Please try again." }
     }
 }
-
-interface AiGenerationClient {
-    suspend fun generate(
-        modelName: String,
-        prompt: String,
-        schema: Schema?,
-        onChunk: (String) -> Unit
-    )
-}
-
-class FirebaseAiGenerationClient : AiGenerationClient {
-    override suspend fun generate(
-        modelName: String,
-        prompt: String,
-        schema: Schema?,
-        onChunk: (String) -> Unit
-    ) {
-        val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
-            modelName = modelName,
-            generationConfig = generationConfig {
-                if (schema != null) {
-                    responseMimeType = "application/json"
-                    responseSchema = schema
-                    maxOutputTokens = 4096
-                }
-                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
-            }
-        )
-        model.generateContentStream(prompt).collect { chunk ->
-            chunk.text?.let(onChunk)
-        }
-    }
-}
-
-class AiRequestException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
 data class GeneratedOptimizationResult(
     val title: String,
@@ -191,12 +98,11 @@ data class AiResearchMessage(
 )
 
 /**
- * Routes Gemini requests through Firebase AI Logic and the Google AI backend.
- * A real endpoint probe is required before reporting a connected state.
+ * Routes all Gemini requests through Firebase AI Logic (App Check protected, no API key).
+ * Uses gemini-4-hydrogen (ThinkingLevel.LOW) primary with automatic failover to
+ * gemini-3.5-flash-lite (ThinkingLevel.MINIMAL) on transient failures only.
  */
-class GeminiAiRepository(
-    private val generationClient: AiGenerationClient = FirebaseAiGenerationClient()
-) {
+class GeminiAiRepository {
 
     private val optimizationSchema = Schema.obj(
         properties = mapOf(
@@ -242,102 +148,103 @@ class GeminiAiRepository(
         )
     )
 
-    private suspend fun generateWithFallback(
-        prompt: String,
-        schema: Schema? = null,
-        onPartial: (String) -> Unit = {}
-    ): String {
-        val primary = "gemini-2.5-flash"
-        val fallback = "gemini-2.5-flash-lite"
-        try {
-            val result = StringBuilder()
-            withTimeout(PRIMARY_TIMEOUT_MS) {
-                generationClient.generate(primary, prompt, schema) { delta ->
-                    result.append(delta)
-                    onPartial(result.toString())
-                }
+    private fun buildJsonModel(modelName: String, level: ThinkingLevel, schema: Schema): GenerativeModel =
+        Firebase.ai.generativeModel(
+            modelName = modelName,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = schema
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig { thinkingLevel = level }
             }
-            return result.toString()
+        )
+
+    private val primaryOptimizationModel by lazy {
+        buildJsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, optimizationSchema)
+    }
+
+    private val fallbackOptimizationModel by lazy {
+        buildJsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, optimizationSchema)
+    }
+
+    private val primaryProposalModel by lazy {
+        buildJsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, proposalSchema)
+    }
+
+    private val fallbackProposalModel by lazy {
+        buildJsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, proposalSchema)
+    }
+
+    private val primaryViralModel by lazy {
+        buildJsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, viralAnalysisSchema)
+    }
+
+    private val fallbackViralModel by lazy {
+        buildJsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, viralAnalysisSchema)
+    }
+
+    private val primaryTextModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
+            }
+        )
+    }
+
+    private val fallbackTextModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
+            }
+        )
+    }
+
+    private fun isTransientFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) return true
+        if (e is ServerException) {
+            val msg = e.message.orEmpty().lowercase()
+            if ("app check" in msg || NON_TRANSIENT_HTTP_REGEX.containsMatchIn(msg)) return false
+            return TRANSIENT_HTTP_REGEX.containsMatchIn(msg) || TRANSIENT_PHRASES.any { it in msg }
+        }
+        return false
+    }
+
+    private suspend fun <T> runWithFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        block: suspend (GenerativeModel) -> T
+    ): T {
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model timed out; trying fallback model.", e)
+            Log.w(TAG, "Primary model timed out; failing over to flash-lite", e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!AiFailureClassifier.shouldRetryWithFallback(e)) throw e
-            Log.w(TAG, "Primary model failed (${AiFailureClassifier.classify(e)}); trying fallback model.", e)
+            if (!isTransientFailure(e)) throw e
+            Log.w(TAG, "Primary model transient error; failing over to flash-lite", e)
         }
-        val result = StringBuilder()
-        try {
-            withTimeout(FALLBACK_TIMEOUT_MS) {
-                generationClient.generate(fallback, prompt, schema) { delta ->
-                    result.append(delta)
-                    onPartial(result.toString())
-                }
-            }
-        } catch (e: TimeoutCancellationException) {
-            currentCoroutineContext().ensureActive()
-            throw AiRequestException(AiFailureClassifier.userMessage(e), e)
-        }
-        return result.toString()
-    }
-
-    private fun diagnosed(operation: String, error: Exception): AiRequestException {
-        Log.e(TAG, "$operation failed; category=${AiFailureClassifier.classify(error)}", error)
-        return AiRequestException("${AiFailureClassifier.userMessage(error)} [$operation]", error)
-    }
-
-    private fun requiredText(json: JSONObject, field: String): String =
-        json.optString(field).takeIf { it.isNotBlank() && it != "null" }
-            ?: throw AiRequestException("Gemini response is missing required field '$field'.")
-
-    private fun parseOptimization(jsonText: String, video: VideoRecord): GeneratedOptimizationResult {
-        val json = JSONObject(jsonText)
-        val altArr = json.optJSONArray("alternateTitles")
-        val hashArr = json.optJSONArray("hashtags")
-        val impArr = json.optJSONArray("improvements")
-        fun score(field: String): Int {
-            if (!json.has(field) || json.isNull(field)) {
-                throw AiRequestException("Gemini response is missing required score '$field'.")
-            }
-            val value = json.optInt(field, -1)
-            if (value !in 0..100) throw AiRequestException("Gemini returned an invalid score '$field'.")
-            return value
-        }
-        return GeneratedOptimizationResult(
-            title = requiredText(json, "title"),
-            alternateTitles = List(altArr?.length() ?: 0) { altArr!!.optString(it) }.filter { it.isNotBlank() },
-            description = requiredText(json, "description"),
-            hashtags = List(hashArr?.length() ?: 0) { hashArr!!.optString(it) }.filter { it.isNotBlank() },
-            shortCaption = requiredText(json, "shortCaption"),
-            longCaption = requiredText(json, "longCaption"),
-            subjectSummary = requiredText(json, "subjectSummary"),
-            targetAudience = requiredText(json, "targetAudience"),
-            recommendedCategory = json.optString("recommendedCategory").ifBlank { video.category },
-            improvements = List(impArr?.length() ?: 0) { impArr!!.optString(it) }.filter { it.isNotBlank() },
-            qualityScore = score("qualityScore"),
-            titleScore = score("titleScore"),
-            descriptionScore = score("descriptionScore"),
-            keywordScore = score("keywordScore"),
-            audienceScore = score("audienceScore"),
-            completenessScore = score("completenessScore"),
-            scoreRationale = requiredText(json, "scoreRationale")
-        )
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
 
     suspend fun testConnection(): Result<String> = try {
-        val text = generateWithFallback("Reply with exactly the single word READY.").trim()
-        if (text.equals("READY", ignoreCase = true)) Result.success(text)
-        else Result.failure(
-            AiRequestException(
-                if (text.isBlank()) AiFailureClassifier.userMessage(IllegalStateException("empty response"))
-                else "Gemini connection test returned an unexpected response; expected READY. The service is not marked connected."
-            )
-        )
+        val text = runWithFallback(primaryTextModel, fallbackTextModel) { model ->
+            val buf = StringBuilder()
+            model.generateContentStream("Respond with exactly: READY").collect { chunk ->
+                chunk.text?.let { buf.append(it) }
+            }
+            buf.toString().trim()
+        }
+        if (text.isNotBlank()) Result.success(text)
+        else Result.failure(IllegalStateException("Gemini returned an empty response."))
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Result.failure(diagnosed("connection test", e))
+        Log.e(TAG, "Gemini connection test failed", e)
+        Result.failure(IllegalStateException(formatAiError(e), e))
     }
 
     suspend fun optimizeForPlatform(
@@ -365,19 +272,54 @@ class GeminiAiRepository(
             keywords, audience fit, and completeness, plus actionable improvements.
         """.trimIndent()
 
-        val jsonText = generateWithFallback(prompt, optimizationSchema) { partial ->
-            onPartialProgress(partial.length)
+        val jsonText = runWithFallback(primaryOptimizationModel, fallbackOptimizationModel) { model ->
+            val buf = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text.orEmpty()
+                if (delta.isNotEmpty()) {
+                    buf.append(delta)
+                    onPartialProgress(buf.length)
+                }
+            }
+            buf.toString()
         }
 
-        if (jsonText.isBlank()) {
-            return Result.failure(AiRequestException(AiFailureClassifier.userMessage(IllegalStateException("empty response"))))
+        val cleanedJson = stripMarkdownCodeFences(jsonText)
+        if (cleanedJson.isBlank()) {
+            return Result.failure(IllegalStateException("Gemini returned empty optimization JSON."))
         }
 
-        Result.success(parseOptimization(jsonText, video))
+        val json = JSONObject(cleanedJson)
+        val altArr = json.optJSONArray("alternateTitles")
+        val hashArr = json.optJSONArray("hashtags")
+        val impArr = json.optJSONArray("improvements")
+
+        Result.success(
+            GeneratedOptimizationResult(
+                title = json.optString("title", video.title),
+                alternateTitles = List(altArr?.length() ?: 0) { altArr!!.optString(it) }.filter { it.isNotBlank() },
+                description = json.optString("description", ""),
+                hashtags = List(hashArr?.length() ?: 0) { hashArr!!.optString(it) }.filter { it.isNotBlank() },
+                shortCaption = json.optString("shortCaption", ""),
+                longCaption = json.optString("longCaption", ""),
+                subjectSummary = json.optString("subjectSummary", ""),
+                targetAudience = json.optString("targetAudience", ""),
+                recommendedCategory = json.optString("recommendedCategory", video.category),
+                improvements = List(impArr?.length() ?: 0) { impArr!!.optString(it) }.filter { it.isNotBlank() },
+                qualityScore = json.optInt("qualityScore", 0).coerceIn(0, 100),
+                titleScore = json.optInt("titleScore", 0).coerceIn(0, 100),
+                descriptionScore = json.optInt("descriptionScore", 0).coerceIn(0, 100),
+                keywordScore = json.optInt("keywordScore", 0).coerceIn(0, 100),
+                audienceScore = json.optInt("audienceScore", 0).coerceIn(0, 100),
+                completenessScore = json.optInt("completenessScore", 0).coerceIn(0, 100),
+                scoreRationale = json.optString("scoreRationale", "")
+            )
+        )
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Result.failure(diagnosed("metadata optimization", e))
+        Log.e(TAG, "Gemini optimization failed", e)
+        Result.failure(IllegalStateException(formatAiError(e), e))
     }
 
     suspend fun brainstormResearchIdeas(topic: String, onStream: (String) -> Unit): Result<String> = try {
@@ -386,13 +328,24 @@ class GeminiAiRepository(
             Include target platform fit (YouTube, Facebook Reels, TikTok) and one crisp keyword angle per idea.
             Keep formatting clean and scannable in plain text.
         """.trimIndent()
-        val full = generateWithFallback(prompt, onPartial = onStream)
+        val full = runWithFallback(primaryTextModel, fallbackTextModel) { model ->
+            val buf = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text.orEmpty()
+                if (delta.isNotEmpty()) {
+                    buf.append(delta)
+                    onStream(buf.toString())
+                }
+            }
+            buf.toString()
+        }
         if (full.isNotBlank()) Result.success(full)
-        else Result.failure(AiRequestException(AiFailureClassifier.userMessage(IllegalStateException("empty response"))))
+        else Result.failure(IllegalStateException("Gemini returned no brainstorm ideas."))
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Result.failure(diagnosed("research brainstorm", e))
+        Log.e(TAG, "Gemini brainstorm failed", e)
+        Result.failure(IllegalStateException(formatAiError(e), e))
     }
 
     suspend fun generateImprovementProposal(
@@ -411,22 +364,33 @@ class GeminiAiRepository(
             - Real analytics summary: $analyticsSummary
         """.trimIndent()
 
-        val jsonText = generateWithFallback(prompt, proposalSchema)
-        val json = JSONObject(jsonText)
+        val jsonText = runWithFallback(primaryProposalModel, fallbackProposalModel) { model ->
+            val buf = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buf.append(chunk.text.orEmpty())
+            }
+            buf.toString()
+        }
+        val cleanedJson = stripMarkdownCodeFences(jsonText)
+        if (cleanedJson.isBlank()) {
+            return Result.failure(IllegalStateException("Gemini returned empty proposal JSON."))
+        }
+        val json = JSONObject(cleanedJson)
         Result.success(
             GeneratedProposalResult(
-                problem = requiredText(json, "problem"),
-                proposedChange = requiredText(json, "proposedChange"),
-                expectedBenefit = requiredText(json, "expectedBenefit"),
-                risks = requiredText(json, "risks"),
-                testingProcedure = requiredText(json, "testingProcedure"),
-                targetPlatform = requiredText(json, "targetPlatform")
+                problem = json.optString("problem", "Insufficient performance data tracked yet."),
+                proposedChange = json.optString("proposedChange", ""),
+                expectedBenefit = json.optString("expectedBenefit", ""),
+                risks = json.optString("risks", ""),
+                testingProcedure = json.optString("testingProcedure", ""),
+                targetPlatform = json.optString("targetPlatform", "ALL")
             )
         )
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Result.failure(diagnosed("improvement proposal", e))
+        Log.e(TAG, "Proposal generation failed", e)
+        Result.failure(IllegalStateException(formatAiError(e), e))
     }
 
     /**
@@ -450,27 +414,38 @@ class GeminiAiRepository(
             $contextLines
         """.trimIndent()
 
-        val jsonText = generateWithFallback(prompt, viralAnalysisSchema)
-        val json = JSONObject(jsonText)
+        val jsonText = runWithFallback(primaryViralModel, fallbackViralModel) { model ->
+            val buf = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buf.append(chunk.text.orEmpty())
+            }
+            buf.toString()
+        }
+        val cleanedJson = stripMarkdownCodeFences(jsonText)
+        if (cleanedJson.isBlank()) {
+            return Result.failure(IllegalStateException("Gemini returned empty viral analysis JSON."))
+        }
+        val json = JSONObject(cleanedJson)
         fun readList(key: String): List<String> {
             val arr = json.optJSONArray(key) ?: return emptyList()
             return List(arr.length()) { arr.optString(it) }.filter { it.isNotBlank() }
         }
         Result.success(
             ViralAnalysisResult(
-                summary = requiredText(json, "summary"),
+                summary = json.optString("summary", ""),
                 winningHooks = readList("winningHooks"),
                 emergingNiches = readList("emergingNiches"),
                 recommendedHashtags = readList("recommendedHashtags"),
                 recommendedKeywords = readList("recommendedKeywords"),
-                contentStrategy = requiredText(json, "contentStrategy"),
+                contentStrategy = json.optString("contentStrategy", ""),
                 analyzedCount = videos.size
             )
         )
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Result.failure(diagnosed("viral video analysis", e))
+        Log.e(TAG, "Viral video analysis failed", e)
+        Result.failure(IllegalStateException(formatAiError(e), e))
     }
 
     /**
@@ -516,12 +491,23 @@ class GeminiAiRepository(
             $question
         """.trimIndent()
 
-        val full = generateWithFallback(prompt, onPartial = onStream)
+        val full = runWithFallback(primaryTextModel, fallbackTextModel) { model ->
+            val buf = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text.orEmpty()
+                if (delta.isNotEmpty()) {
+                    buf.append(delta)
+                    onStream(buf.toString())
+                }
+            }
+            buf.toString()
+        }
         if (full.isNotBlank()) Result.success(full)
-        else Result.failure(AiRequestException(AiFailureClassifier.userMessage(IllegalStateException("empty response"))))
+        else Result.failure(IllegalStateException("Gemini returned an empty research response."))
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Result.failure(diagnosed("research assistant", e))
+        Log.e(TAG, "Research assistant failed", e)
+        Result.failure(IllegalStateException(formatAiError(e), e))
     }
 }

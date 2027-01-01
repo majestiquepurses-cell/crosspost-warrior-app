@@ -276,7 +276,7 @@ fun AiStudioScreen(
                     } else {
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (aiState.lastError != null) "Retry ${selectedPlatform.label} Optimization" else "Optimize for ${selectedPlatform.label}")
+                        Text("Optimize for ${selectedPlatform.label}")
                     }
                 }
                 if (aiState.lastError != null) {

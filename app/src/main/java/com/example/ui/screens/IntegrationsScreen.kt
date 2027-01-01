@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -23,19 +22,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.BuildConfig
 import com.example.data.*
 import com.example.ui.components.*
 import com.example.ui.theme.*
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -63,16 +57,11 @@ fun IntegrationsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    val coroutineScope = rememberCoroutineScope()
     var editingIntegration by remember { mutableStateOf<IntegrationId?>(null) }
     var confirmRemoveIntegration by remember { mutableStateOf<IntegrationId?>(null) }
     var showBackendDialog by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf("All") }
     var expandedHelp by remember { mutableStateOf(setOf<IntegrationId>()) }
-    var appCheckDebugToken by remember { mutableStateOf<String?>(null) }
-    var appCheckTokenLoading by remember { mutableStateOf(false) }
-    var appCheckTokenError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(focusIntegration) {
         if (focusIntegration != null) {
@@ -151,63 +140,6 @@ fun IntegrationsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(bottom = 28.dp)
         ) {
-            if (BuildConfig.DEBUG) {
-                item(key = "app_check_debug_token") {
-                    StudioCard(containerColor = SurfaceLayer1) {
-                        Text("Firebase App Check debug setup", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Load this device's debug token, then register it in Firebase Console → App Check → your Android app → Debug tokens. Treat it like a password; never share it or add it to source control.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Button(
-                            enabled = !appCheckTokenLoading,
-                            onClick = {
-                                coroutineScope.launch {
-                                    appCheckTokenLoading = true
-                                    appCheckTokenError = null
-                                    try {
-                                        appCheckDebugToken = loadAppCheckDebugToken(context)
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (e: Exception) {
-                                        appCheckTokenError = e.localizedMessage
-                                            ?: "Could not load the Firebase App Check debug token."
-                                    } finally {
-                                        appCheckTokenLoading = false
-                                    }
-                                }
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("load_app_check_debug_token")
-                        ) {
-                            if (appCheckTokenLoading) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            } else {
-                                Text(if (appCheckDebugToken == null) "Load this device's token" else "Refresh token")
-                            }
-                        }
-                        appCheckDebugToken?.let { token ->
-                            Spacer(Modifier.height(8.dp))
-                            SelectionContainer {
-                                Text(token, style = MaterialTheme.typography.bodySmall, color = ElectricBlueBright)
-                            }
-                            TextButton(
-                                onClick = {
-                                    clipboard.setText(AnnotatedString(token))
-                                    appCheckTokenError = null
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp).testTag("copy_app_check_debug_token")
-                            ) { Text("Copy token") }
-                        }
-                        appCheckTokenError?.let { message ->
-                            Text(message, style = MaterialTheme.typography.bodySmall, color = StatusCoral)
-                        }
-                    }
-                }
-            }
-
             // Optional, non-blocking companion yt-dlp / FFmpeg Extractor Backend Card
             if (selectedCategory == "All") {
                 item(key = "extractor_backend") {
