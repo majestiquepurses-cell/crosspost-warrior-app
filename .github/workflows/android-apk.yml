@@ -3,7 +3,14 @@ name: Android debug APK
 on:
   push:
     paths:
-      - "crosspost-warrior-dec-31-2026-7-21-27-pm.zip"
+      - ".github/workflows/android-apk.yml"
+      - "app/**"
+      - "build.gradle.kts"
+      - "gradle/**"
+      - "gradle.properties"
+      - "settings.gradle.kts"
+  pull_request:
+    paths:
       - ".github/workflows/android-apk.yml"
       - "app/**"
       - "build.gradle.kts"
@@ -35,72 +42,15 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Extract ZIP and detect Android project
-        id: project
+      - name: Install Android SDK licenses
         shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import os
-          import re
-          import stat
-          import zipfile
-          from pathlib import Path, PurePosixPath
+        run: yes | sdkmanager --licenses >/dev/null || true
 
-          archive = Path(os.environ["GITHUB_WORKSPACE"]) / "crosspost-warrior-dec-31-2026-7-21-27-pm.zip"
-          destination = Path(os.environ["RUNNER_TEMP"]) / "crosspost-warrior-source"
-          destination.mkdir(parents=True, exist_ok=True)
-
-          with zipfile.ZipFile(archive) as source:
-              for entry in source.infolist():
-                  path = PurePosixPath(entry.filename)
-                  mode = entry.external_attr >> 16
-                  if path.is_absolute() or ".." in path.parts or stat.S_ISLNK(mode):
-                      raise SystemExit(f"Unsafe ZIP entry: {entry.filename}")
-              source.extractall(destination)
-
-          roots = []
-          for settings in destination.rglob("settings.gradle*"):
-              root = settings.parent
-              if any((root / "app").glob("build.gradle*")):
-                  roots.append(root)
-
-          if len(roots) != 1:
-              raise SystemExit(f"Expected one Android Gradle project root, found {len(roots)}")
-          project = roots[0]
-          app_gradle = next((project / "app").glob("build.gradle*"))
-          if app_gradle.suffix not in {".gradle", ".kts"}:
-              raise SystemExit(f"Unsupported Android Gradle build file: {app_gradle}")
-
-          config = app_gradle.read_text(encoding="utf-8")
-          application_id = re.search(r'applicationId\s*=\s*"([^"]+)"', config)
-          if not application_id:
-              raise SystemExit(f"Could not determine applicationId from {app_gradle}")
-          release_api = re.search(r"\brelease\(\s*(\d+)", config)
-          compile_api = re.search(r"\bcompileSdk(?:Version)?\s*(?:=\s*)?(\d+)", config)
-          match = release_api or compile_api
-          if not match:
-              raise SystemExit(f"Could not determine compileSdk from {app_gradle}")
-
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"root={project}\n")
-              output.write(f"application_id={application_id.group(1)}\n")
-              output.write(f"compile_sdk={match.group(1)}\n")
-          print(f"Android Gradle project root: {project}")
-          print(f"compileSdk: {match.group(1)}")
-          PY
-
-      - name: Install Android platform
+      - name: Install Android platform and build tools
         shell: bash
-        run: |
-          api="${{ steps.project.outputs.compile_sdk }}"
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-${api}.0" || sdkmanager "platforms;android-${api}"
-          sdkmanager "platform-tools" "build-tools;36.0.0"
+        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
 
       - name: Configure debug signing key
-        id: signing_key
-        working-directory: ${{ steps.project.outputs.root }}
         shell: bash
         env:
           KS_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
@@ -109,30 +59,23 @@ jobs:
           KS_KEYPASS: ${{ secrets.ANDROID_DEBUG_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          rm -f debug.keystore
-          if [[ -n "$KS_B64" ]]; then
-            printf '%s' "$KS_B64" | tr -d ' \r\n' | base64 --decode > "$RUNNER_TEMP/source.keystore"
-            # The app's build file expects alias androiddebugkey and password android.
-            keytool -importkeystore -noprompt \
-              -srckeystore "$RUNNER_TEMP/source.keystore" -srcstorepass "$KS_PASS" \
-              -srcalias "$KS_ALIAS" -srckeypass "$KS_KEYPASS" \
-              -destkeystore debug.keystore -deststoretype pkcs12 \
-              -deststorepass android -destalias androiddebugkey -destkeypass android
-            echo "stable_signing=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::No signing secrets. Using a temporary key, so Google sign-in will NOT work with this APK."
-            keytool -genkeypair -keystore debug.keystore -alias androiddebugkey \
-              -storepass android -keypass android -keyalg RSA -keysize 2048 \
-              -validity 10000 -dname "CN=Android Debug"
-            echo "stable_signing=false" >> "$GITHUB_OUTPUT"
-          fi
+          [[ -n "$KS_B64" ]] || { echo "::error::Missing ANDROID_DEBUG_KEYSTORE_BASE64."; exit 1; }
+          [[ -n "$KS_PASS" ]] || { echo "::error::Missing ANDROID_DEBUG_KEYSTORE_PASSWORD."; exit 1; }
+          [[ -n "$KS_ALIAS" ]] || { echo "::error::Missing ANDROID_DEBUG_KEY_ALIAS."; exit 1; }
+          [[ -n "$KS_KEYPASS" ]] || { echo "::error::Missing ANDROID_DEBUG_KEY_PASSWORD."; exit 1; }
+          printf '%s' "$KS_B64" | tr -d ' \r\n' | base64 --decode > "$RUNNER_TEMP/source.keystore"
+          keytool -importkeystore -noprompt \
+            -srckeystore "$RUNNER_TEMP/source.keystore" -srcstorepass "$KS_PASS" \
+            -srcalias "$KS_ALIAS" -srckeypass "$KS_KEYPASS" \
+            -destkeystore debug.keystore -deststoretype JKS \
+            -deststorepass android -destalias androiddebugkey -destkeypass android
+          rm -f "$RUNNER_TEMP/source.keystore"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests and assemble debug APK
         id: build
-        working-directory: ${{ steps.project.outputs.root }}
         shell: bash
         run: |
           set -o pipefail
@@ -142,7 +85,6 @@ jobs:
       - name: Verify package, generated OAuth client ID, and signing certificate
         id: apk
         if: success()
-        working-directory: ${{ steps.project.outputs.root }}
         shell: bash
         run: |
           set -euo pipefail
@@ -185,7 +127,7 @@ jobs:
           print(f"Generated default_web_client_id matches configured Web OAuth client: {web_client}")
           PY
           build_tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$build_tools/aapt" dump badging "$apk" | grep -F "package: name='${{ steps.project.outputs.application_id }}'"
+          "$build_tools/aapt" dump badging "$apk" | grep -F "package: name='com.aistudio.crosspostwarrior.xqvmtk'"
           "$build_tools/apksigner" verify --verbose "$apk"
           cert_report="$("$build_tools/apksigner" verify --print-certs "$apk")"
           printf '%s\n' "$cert_report"
@@ -201,7 +143,7 @@ jobs:
             echo
             echo "Package: \`com.aistudio.crosspostwarrior.xqvmtk\`"
             echo "Web OAuth client: verified against \`google-services.json\`."
-            echo "Stable CI signing secrets configured: \`${{ steps.signing_key.outputs.stable_signing }}\`."
+            echo "Debug APK signed with the configured \`ANDROID_DEBUG_*\` key."
             echo "APK certificate SHA-1 (register this exact fingerprint in Firebase Console): \`$sha1\`"
             echo "APK certificate SHA-256: \`$sha256\`"
             echo
@@ -220,7 +162,6 @@ jobs:
       - name: Run lint (report only)
         if: steps.apk.outcome == 'success'
         continue-on-error: true
-        working-directory: ${{ steps.project.outputs.root }}
         run: bash ./gradlew --no-daemon lintDebug
 
       - name: Upload build log on failure
@@ -239,7 +180,7 @@ jobs:
         with:
           name: android-test-reports
           path: |
-            ${{ steps.project.outputs.root }}/app/build/reports/
-            ${{ steps.project.outputs.root }}/app/build/test-results/
+            app/build/reports/
+            app/build/test-results/
           if-no-files-found: warn
           retention-days: 14

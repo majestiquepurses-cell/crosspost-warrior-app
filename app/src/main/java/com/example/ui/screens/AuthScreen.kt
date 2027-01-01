@@ -35,33 +35,21 @@ import com.example.viewmodel.attemptAutoSignIn
 @Composable
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
-    onContinueAsGuest: () -> Unit = {},
-    attemptAutomaticSignIn: Boolean = true
+    onContinueAsGuest: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var isAutoSignInInProgress by remember { mutableStateOf(false) }
 
-    LaunchedEffect(attemptAutomaticSignIn) {
-        if (attemptAutomaticSignIn) {
-            isAutoSignInInProgress = true
-            attemptAutoSignIn(
-                context = context,
-                credentialManager = credentialManager,
-                onAuthSuccess = {
-                    isAutoSignInInProgress = false
-                    onAuthSuccess()
-                },
-                onUnauthenticated = { isAutoSignInInProgress = false },
-                scope = scope,
-                onAuthError = {
-                    isAutoSignInInProgress = false
-                    errorMessage = it
-                }
-            )
-        }
+    LaunchedEffect(Unit) {
+        attemptAutoSignIn(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = onAuthSuccess,
+            onUnauthenticated = {},
+            scope = scope
+        )
     }
 
     val previewPainter = if (LocalInspectionMode.current) painterResource(R.drawable.img_hero_studio) else null
@@ -164,23 +152,12 @@ fun AuthScreen(
             }
 
             GoogleSignInButton(
-                enabled = !isAutoSignInInProgress,
                 onAuthSuccess = {
                     errorMessage = null
                     onAuthSuccess()
                 },
                 onAuthError = { errorMessage = it }
             )
-
-            if (isAutoSignInInProgress) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Text("Checking saved Google account…", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                }
-            }
 
             OutlinedButton(
                 onClick = onContinueAsGuest,
@@ -199,7 +176,7 @@ fun AuthScreen(
             }
 
             Text(
-                text = "Guest mode uses local in-memory preview data only; it is not backed up or synced and may be cleared when the app process ends. Sign in with Google to use the configured Cloud Firestore workspace.",
+                text = "Guest mode lets you explore all 10 studio sections locally without signing in. Sign in with Google anytime to sync to Cloud Firestore.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextTertiary
             )

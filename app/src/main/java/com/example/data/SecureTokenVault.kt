@@ -45,6 +45,7 @@ class SecureTokenVault(private val context: Context) {
         keyGenerator.init(spec)
         return keyGenerator.generateKey()
     }
+
     private fun encrypt(plaintext: String): String {
         val cipher = Cipher.getInstance(AES_MODE)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
@@ -56,6 +57,7 @@ class SecureTokenVault(private val context: Context) {
         System.arraycopy(ciphertext, 0, combined, 1 + iv.size, ciphertext.size)
         return Base64.encodeToString(combined, Base64.NO_WRAP)
     }
+
     private fun decrypt(encoded: String): String? {
         return try {
             val combined = Base64.decode(encoded, Base64.NO_WRAP)
@@ -231,3 +233,4 @@ class SecureTokenVault(private val context: Context) {
         }
     }
 }
+

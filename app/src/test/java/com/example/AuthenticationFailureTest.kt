@@ -37,7 +37,25 @@ class AuthenticationFailureTest {
         val message = authenticationFailureMessage(NoCredentialException("No credentials"))
 
         assertTrue(message.startsWith("NO_CREDENTIAL:"))
-        assertTrue(message.contains("Add an account"))
+        assertTrue(message.contains("tap Sign in with Google"))
+    }
+
+    @Test
+    fun cancelledSignInHasAVisibleExplanation() {
+        val message = authenticationFailureMessage(
+            GetCredentialCancellationException("User cancelled")
+        )
+
+        assertTrue(message.startsWith("CANCELLED:"))
+        assertTrue(message.contains("Choose an account"))
+    }
+
+    @Test
+    fun unexpectedSignInFailureStillHasAnActionableMessage() {
+        val message = authenticationFailureMessage(IllegalStateException("unexpected failure"))
+
+        assertTrue(message.startsWith("CREDENTIAL:"))
+        assertTrue(message.contains("Check Play Services"))
     }
 
     @Test
@@ -65,7 +83,7 @@ class AuthenticationFailureTest {
     fun firestorePermissionFailureIsDistinctFromAuthenticationFailure() {
         val error = FirebaseFirestoreException(
             "Rules denied profile setup",
-            IllegalStateException("Permission denied by test rules"),
+            null,
             FirebaseFirestoreException.Code.PERMISSION_DENIED
         )
 
